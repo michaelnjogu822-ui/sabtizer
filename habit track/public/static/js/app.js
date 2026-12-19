@@ -30,9 +30,9 @@ const MOODS = [
 const PAGE_TITLES = {
   dashboard: "Dashboard", habits: "My Habits", calendar: "Calendar",
   analytics: "Analytics", journal: "Daily Journal", focus: "Focus Timer",
-  assistant: "Habit Assistant"
+  assistant: "Habit Assistant", recovery: "Recovery Journey"
 };
-const CHART_COLORS = ["#6e8d6a", "#c79a69", "#7790a3", "#9d8caf", "#779b89", "#c08a7b"];
+const CHART_COLORS = ["#743652", "#9670a0", "#9b4f68", "#b58a6b", "#6e4d7a", "#ae7c91"];
 let selectedHabitDays = [];
 let reminderPermission = "default";
 
@@ -189,6 +189,7 @@ async function navigate(page, scroll = true) {
   try {
     if (page === "dashboard") await renderDashboard(target);
     else if (page === "habits") await renderHabits(target);
+    else if (page === "recovery") await renderRecovery(target);
     else if (page === "calendar") await renderCalendar(target);
     else if (page === "analytics") await renderAnalytics(target);
     else if (page === "journal") await renderJournal(target);
@@ -239,9 +240,10 @@ function renderDashboardPageHeading(name, selected) {
 
 async function renderDashboard(target) {
   const selected = state.selectedDate;
-  const [data, analytics] = await Promise.all([
+  const [data, analytics, recovery] = await Promise.all([
     api(`/api/dashboard?date=${encodeURIComponent(selected)}`),
-    api("/api/analytics")
+    api("/api/analytics"),
+    api("/api/recovery-habits")
   ]);
   const { summary, habits, user } = data;
   document.getElementById("nav-habit-count").textContent = summary.active_habits;
@@ -285,6 +287,7 @@ async function renderDashboard(target) {
         ${renderNextStep(habits, summary, selected, weeklyCount)}
       </div>
     </div>
+    ${renderRecoverySection(recovery)}
     ${renderMilestones(summary, user, selected)}
   `;
   createWeeklyChart(analytics.weekly);
@@ -348,6 +351,109 @@ function renderMilestones(summary, user, selected) {
     <div class="level-progress"><span class="level-badge">${icon("fa-star")} LVL ${summary.level}</span><span class="stats-progress"><span style="width:${levelProgress}%"></span></span><strong>${summary.xp} XP</strong><small>${100 - levelProgress} XP to level ${summary.level + 1}</small></div></section>`;
 }
 
+function recoveryCounterLabel(item) {
+  if (item.current_days > 0) return `${item.current_days} ${item.current_days === 1 ? "day" : "days"}`;
+  const hours = item.current_hours;
+  if (hours > 0) return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  return `${item.current_minutes} ${item.current_minutes === 1 ? "minute" : "minutes"}`;
+}
+
+function recoveryCard(item, detailed = false) {
+  const progress = Math.min((item.current_days / 30) * 100, 100);
+  const statusTag = item.status === "active" ? "Active" : item.status === "paused" ? "Paused" : "Archived";
+  return `<article class="recovery-card ${item.status !== "active" ? "recovery-inactive" : ""}">
+    <div class="recovery-card-top">
+      <span class="recovery-icon">${icon("fa-heart")}</span>
+      <span class="tag">${escapeHtml(statusTag)}</span>
+    </div>
+    <div class="recovery-copy">
+      <span class="overline">${escapeHtml(item.category)}</span>
+      <h3>${escapeHtml(item.name)}</h3>
+      ${item.description ? `<p>${escapeHtml(item.description)}</p>` : ""}
+      <strong class="recovery-counter">${escapeHtml(recoveryCounterLabel(item))} abstinent</strong>
+      <small>Since ${escapeHtml(formatDate(new Date(`${item.last_engagement_at.slice(0, 10)}T12:00:00`), { month: "short", day: "numeric", year: "numeric" }))}</small>
+    </div>
+    <div class="recovery-progress" aria-label="${Math.round(progress)} percent toward a 30-day milestone"><span style="width:${progress}%"></span></div>
+    <div class="recovery-meta"><span>Longest <strong>${item.longest_days} days</strong></span><span>Relapses <strong>${item.relapse_count}</strong></span></div>
+    <div class="recovery-actions">
+      <button class="subtle-button" data-action="view-recovery" data-id="${item.id}"><i class="fa-solid fa-chart-line"></i> View history</button>
+      ${item.status === "active" ? `<button class="primary-button" data-action="relapse-recovery" data-id="${item.id}"><i class="fa-solid fa-rotate-left"></i> I Relapsed</button>` : ""}
+    </div>
+  </article>`;
+}
+
+function renderRecoverySection(items) {
+  if (!items.length) return "";
+  return `<section class="recovery-section"><div class="card-heading"><div><span class="overline">KINDNESS FOR YOUR JOURNEY</span><h2>Recovery Journey</h2><p class="card-subtitle">Progress is not always linear. Every day counts.</p></div><button class="small-link" data-page-link="recovery">View all <i class="fa-solid fa-arrow-right"></i></button></div><div class="recovery-grid">${items.filter(item => item.status !== "archived").slice(0, 3).map(item => recoveryCard(item)).join("")}</div></section>`;
+}
+
+async function renderRecovery(target) {
+  const items = await api("/api/recovery-habits?include_archived=true");
+  target.innerHTML = `${pageHeading("ONE DAY AT A TIME", "Recovery Journey", "Your recovery records are private to your account. Progress is not always linear.", '<button class="primary-button" data-action="new-recovery"><i class="fa-solid fa-plus"></i> Add recovery habit</button>')}
+    ${items.length ? `<div class="recovery-grid recovery-grid-page">${items.map(item => recoveryCard(item, true)).join("")}</div>` : `<div class="surface-card"><div class="empty-state"><i class="fa-solid fa-hand-holding-heart"></i><strong>Begin gently</strong><p>Create a private recovery habit and choose the date you want to start tracking.</p><button class="primary-button" data-action="new-recovery">Create a recovery habit</button></div></div>`}
+    <p class="recovery-disclaimer"><i class="fa-solid fa-shield-halved"></i> Steadier is a personal tracking tool and not a substitute for professional addiction treatment or medical support.</p>`;
+}
+
+function formatRecoveryDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : formatDate(date, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function openRecoveryForm(habit = null) {
+  const edit = Boolean(habit);
+  const categoryOptions = ["Alcohol", "Smoking", "Gambling", "Drugs", "Social Media", "Food", "Shopping", "Gaming", "Other"]
+    .map(category => `<option ${habit?.category === category ? "selected" : ""}>${category}</option>`).join("");
+  const localStart = habit?.start_at ? habit.start_at.slice(0, 16) : "";
+  openModal(`<form id="recovery-form">
+    <span class="overline">${edit ? "ADJUST YOUR JOURNEY" : "A PRIVATE START"}</span>
+    <h2 id="modal-title">${edit ? "Edit recovery habit" : "Create a recovery habit"}</h2>
+    <p class="modal-copy">${edit ? "Update the details that fit your current journey." : "Choose a supportive name and the date your recovery journey began."}</p>
+    <div class="form-group"><label for="recovery-name">Habit name</label><input id="recovery-name" class="field-input" maxlength="80" required value="${escapeHtml(habit?.name || "")}" placeholder="e.g. Stop drinking alcohol"></div>
+    <div class="form-group"><label for="recovery-description">Description <span class="field-hint">Optional</span></label><textarea id="recovery-description" class="field-textarea" maxlength="300" placeholder="What is meaningful about this goal?">${escapeHtml(habit?.description || "")}</textarea></div>
+    <div class="form-grid">
+      <div class="form-group"><label for="recovery-category">Category</label><select id="recovery-category" class="field-select">${categoryOptions}</select></div>
+      ${edit ? `<div class="form-group"><label for="recovery-status">Status</label><select id="recovery-status" class="field-select"><option value="active" ${habit.status === "active" ? "selected" : ""}>Active</option><option value="paused" ${habit.status === "paused" ? "selected" : ""}>Paused</option><option value="archived" ${habit.status === "archived" ? "selected" : ""}>Archived</option></select></div>` : ""}
+    </div>
+    ${edit ? `<div class="form-group"><label for="recovery-start">Recovery starting date and time</label><input id="recovery-start" class="field-input" type="datetime-local" value="${escapeHtml(localStart)}" required></div>` : `<div class="form-group"><label for="recovery-start">Last engagement date and time</label><input id="recovery-start" class="field-input" type="datetime-local" value="${escapeHtml(localDateKey() + "T" + new Date().toTimeString().slice(0, 5))}" required></div>`}
+    <p id="recovery-error" class="form-error" hidden></p>
+    <div class="modal-actions">${edit ? '<button class="subtle-button delete-recovery" type="button" data-action="delete-recovery" data-id="' + habit.id + '">Delete habit</button>' : ""}<button class="subtle-button" type="button" data-action="close-modal">Cancel</button><button class="primary-button" type="submit">${edit ? "Save changes" : "Start tracking"}</button></div>
+  </form>`);
+  document.getElementById("recovery-name").focus();
+  if (habit) document.getElementById("recovery-form").dataset.recoveryId = String(habit.id);
+}
+
+function openRelapseForm(habit) {
+  openModal(`<form id="relapse-form">
+    <span class="overline">THIS IS A MOMENT, NOT A FAILURE</span>
+    <h2 id="modal-title">Record a moment of return</h2>
+    <p class="modal-copy">Your previous progress is preserved. Resetting can be part of beginning again with care.</p>
+    <div class="form-group"><label for="relapse-date">Date and time</label><input id="relapse-date" class="field-input" type="datetime-local" value="${escapeHtml(localDateKey() + "T" + new Date().toTimeString().slice(0, 5))}" required></div>
+    <div class="form-group"><label for="relapse-note">What happened or what triggered it? <span class="field-hint">Optional and private</span></label><textarea id="relapse-note" class="field-textarea" maxlength="1000" placeholder="There is no need to judge yourself here."></textarea></div>
+    <p id="relapse-error" class="form-error" hidden></p>
+    <div class="modal-actions"><button class="subtle-button" type="button" data-action="close-modal">Cancel</button><button class="primary-button" type="submit">Reset counter</button></div>
+  </form>`);
+  document.getElementById("relapse-form").dataset.recoveryId = String(habit.id);
+  document.getElementById("relapse-date").focus();
+}
+
+async function openRecoveryDetails(id) {
+  const data = await api(`/api/recovery-habits/${id}`);
+  const chartRows = (data.history || []).slice().reverse();
+  const relapses = data.relapses || [];
+  openModal(`<div class="recovery-details">
+    <span class="overline">${escapeHtml(data.category)}</span><h2 id="modal-title">${escapeHtml(data.name)}</h2>
+    <p class="modal-copy">${escapeHtml(data.description || "A private record of your recovery journey.")}</p>
+    <div class="recovery-kpis"><div><span>Current streak</span><strong>${data.current_days} days</strong></div><div><span>Longest streak</span><strong>${data.longest_days} days</strong></div><div><span>Total days abstinent</span><strong>${data.total_days_abstinent} days</strong></div><div><span>Relapses recorded</span><strong>${data.relapse_count}</strong></div></div>
+    <section class="recovery-history"><div class="card-heading"><div><span class="overline">YOUR RECOVERY OVER TIME</span><h3>Historical streaks</h3></div></div>${chartRows.length ? `<div class="recovery-history-list">${chartRows.map((row, index) => `<div class="recovery-history-row"><span>${row.end_at ? "Streak " + (index + 1) : "Current streak"}</span><div class="stats-progress"><span style="width:${Math.min((row.duration_seconds / 86400 / Math.max(data.longest_days, 1)) * 100, 100)}%"></span></div><strong>${Math.floor(row.duration_seconds / 86400)} days</strong></div>`).join("")}</div>` : '<div class="empty-state"><p>No completed streaks yet. Your current journey is just beginning.</p></div>'}</section>
+    <section class="relapse-history"><div class="card-heading"><div><span class="overline">PRIVATE HISTORY</span><h3>Relapse records</h3></div></div>${relapses.length ? relapses.map(row => `<article class="relapse-record"><button class="icon-button relapse-delete" data-action="delete-relapse" data-id="${row.id}" title="Delete relapse record" aria-label="Delete relapse record"><i class="fa-regular fa-trash-can"></i></button><strong>${escapeHtml(formatRecoveryDate(row.occurred_at))}</strong>${row.trigger_note ? `<p>${escapeHtml(row.trigger_note)}</p>` : '<p>No trigger note added.</p>'}</article>`).join("") : '<div class="empty-state"><p>No relapse records. Keep going gently, one day at a time.</p></div>'}</section>
+    <div class="modal-actions"><button class="subtle-button" data-action="edit-recovery" data-id="${data.id}">Edit habit</button><button class="subtle-button" data-action="close-modal">Close</button><button class="primary-button" data-action="relapse-recovery" data-id="${data.id}">I Relapsed</button></div>
+  </div>`);
+}
+
+function createRecoveryWeeklyChart() {}
+
+function createRecoveryChart() {}
+
 function createWeeklyChart(days) {
   if (!window.Chart) return;
   const canvas = document.getElementById("weekly-chart");
@@ -356,7 +462,7 @@ function createWeeklyChart(days) {
     type: "bar",
     data: {
       labels: days.map(day => new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(new Date(`${day.date}T12:00:00`))),
-      datasets: [{ data: days.map(day => day.count), backgroundColor: days.map(day => day.date === localDateKey() ? "#58765e" : "#cbd8c5"), borderRadius: 4, maxBarThickness: 22 }]
+      datasets: [{ data: days.map(day => day.count), backgroundColor: days.map(day => day.date === localDateKey() ? "#743652" : "#dbcfe0"), borderRadius: 4, maxBarThickness: 22 }]
     },
     options: chartOptions({ y: { beginAtZero: true, ticks: { precision: 0, stepSize: 1 }, grid: { color: "#f0f2ed" } } })
   });
@@ -644,6 +750,31 @@ async function submitAssistant(message) {
 
 async function handleAction(action, element) {
   if (action === "new-habit") openHabitForm();
+  if (action === "new-recovery") openRecoveryForm();
+  if (action === "edit-recovery") {
+    const habit = await api(`/api/recovery-habits/${element.dataset.id}`);
+    openRecoveryForm(habit);
+  }
+  if (action === "view-recovery") await openRecoveryDetails(element.dataset.id);
+  if (action === "relapse-recovery") {
+    const habit = await api(`/api/recovery-habits/${element.dataset.id}`);
+    if (!window.confirm("Record this moment and reset the recovery counter? Your previous streak and history will be preserved.")) return;
+    openRelapseForm(habit);
+  }
+  if (action === "delete-recovery") {
+    if (!window.confirm("Delete this recovery habit and all of its private relapse history? This cannot be undone.")) return;
+    await api(`/api/recovery-habits/${element.dataset.id}`, { method: "DELETE" });
+    closeModal();
+    notify("Recovery habit deleted.");
+    await navigate(state.page, false);
+  }
+  if (action === "delete-relapse") {
+    if (!window.confirm("Delete this relapse record? The streak history will be recalculated.")) return;
+    await api(`/api/recovery-relapses/${element.dataset.id}`, { method: "DELETE" });
+    closeModal();
+    notify("Relapse record deleted. Your journey remains.");
+    await navigate(state.page, false);
+  }
   if (action === "edit-habit") {
     const habits = await api("/api/habits");
     const habit = habits.find(item => item.id === Number(element.dataset.id));
@@ -680,6 +811,7 @@ async function handleAction(action, element) {
   if (action === "go-journal") await navigate("journal");
   if (action === "retry-page") await navigate(state.page, false);
   if (action === "close-modal") closeModal();
+  if (action === "export-data") window.location.assign("/api/account/export");
   if (action === "use-freeze" || action === "freeze-info") {
     const confirmFreeze = window.confirm("Use your one-time streak freeze to cover yesterday? This uses your available freeze.");
     if (!confirmFreeze) return;
@@ -821,6 +953,48 @@ document.getElementById("auth-form").addEventListener("submit", async event => {
 });
 
 document.getElementById("modal-content").addEventListener("submit", async event => {
+  if (event.target.id === "recovery-form") {
+    event.preventDefault();
+    const error = document.getElementById("recovery-error");
+    error.hidden = true;
+    const existingId = event.target.dataset.recoveryId;
+    const body = {
+      name: document.getElementById("recovery-name").value.trim(),
+      description: document.getElementById("recovery-description").value.trim(),
+      category: document.getElementById("recovery-category").value,
+      status: document.getElementById("recovery-status")?.value || "active",
+      start_at: document.getElementById("recovery-start").value
+    };
+    try {
+      if (existingId) await api(`/api/recovery-habits/${existingId}`, { method: "PUT", body });
+      else await api("/api/recovery-habits", { method: "POST", body });
+      closeModal();
+      notify(existingId ? "Your recovery journey has been updated." : "Your recovery journey has started. One day at a time.");
+      await navigate(state.page, false);
+    } catch (requestError) {
+      error.textContent = requestError.message;
+      error.hidden = false;
+    }
+  }
+  if (event.target.id === "relapse-form") {
+    event.preventDefault();
+    const error = document.getElementById("relapse-error");
+    error.hidden = true;
+    const habitId = event.target.dataset.recoveryId;
+    const body = {
+      occurred_at: document.getElementById("relapse-date").value,
+      trigger_note: document.getElementById("relapse-note").value.trim()
+    };
+    try {
+      await api(`/api/recovery-habits/${habitId}/relapse`, { method: "POST", body });
+      closeModal();
+      notify("Moment recorded. Your progress is preserved, and you can begin again gently.");
+      await navigate(state.page, false);
+    } catch (requestError) {
+      error.textContent = requestError.message;
+      error.hidden = false;
+    }
+  }
   if (event.target.id === "habit-form") {
     event.preventDefault();
     const error = document.getElementById("habit-error");
@@ -928,7 +1102,7 @@ document.getElementById("privacy-button").addEventListener("click", () => {
   openModal(`<span class="overline">YOUR SPACE, YOUR CHOICE</span><h2 id="modal-title">Privacy &amp; support</h2>
     <p class="modal-copy">Your habits and reflections are linked to your account and saved in this app’s database. We don’t send your personal information to an AI service.</p>
     <div class="system-note"><strong>Browser reminders:</strong> ${escapeHtml(reminderButtonText())}. Reminders work only while this app is open in this browser.</div>
-    <div class="modal-actions"><button class="subtle-button" data-action="toggle-notifications">${escapeHtml(reminderButtonText())}</button><button class="primary-button" data-action="dark-mode"><i class="fa-solid fa-circle-half-stroke"></i> Toggle appearance</button><button class="primary-button" data-action="close-modal">Done</button></div>
+    <div class="modal-actions"><button class="subtle-button" data-action="toggle-notifications">${escapeHtml(reminderButtonText())}</button><button class="subtle-button" data-action="export-data"><i class="fa-solid fa-download"></i> Download my data</button><button class="primary-button" data-action="dark-mode"><i class="fa-solid fa-circle-half-stroke"></i> Toggle appearance</button><button class="primary-button" data-action="close-modal">Done</button></div>
     <div class="system-note" style="margin-top:12px">This is a habit-building tool, not medical care. If you’re struggling, a qualified professional or someone you trust may be able to help. In an emergency, contact your local emergency services.</div>`);
 });
 

@@ -380,7 +380,6 @@ class HabitTrackerTests(unittest.TestCase):
         self._request(
             self.client,
             self.csrf,
-
             "POST",
             "/api/mood",
             {"date": today, "mood": "Motivated"},
@@ -393,6 +392,169 @@ class HabitTrackerTests(unittest.TestCase):
         analytics = self.second_client.get("/api/analytics").get_json()
         self.assertEqual(analytics["total_completions"], 0)
         self.assertEqual(sum(analytics["mood_counts"].values()), 0)
+
+    def test_recovery_habit_relapse_history_and_user_isolation(self):
+        self.csrf = self._register(self.client, self.csrf, "Alex", "alex@example.test")
+        self.second_csrf = self._register(
+            self.second_client, self.second_csrf, "Sam", "sam@example.test"
+        )
+        created = self._request(
+            self.client,
+            self.csrf,
+            "POST",
+            "/api/recovery-habits",
+            {
+                "name": "Stop drinking alcohol",
+                "description": "A private recovery goal",
+                "category": "Alcohol",
+                "start_at": "2026-12-01T20:00",
+            },
+        )
+        self.assertEqual(created.status_code, 201, created.get_json())
+        habit = created.get_json()
+        habit_id = habit["id"]
+        self.assertGreaterEqual(habit["current_days"], 17)
+        self.assertEqual(habit["relapse_count"], 0)
+
+        relapse = self._request(
+            self.client,
+            self.csrf,
+            "POST",
+            f"/api/recovery-habits/{habit_id}/relapse",
+            {"occurred_at": "2026-12-18T22:30", "trigger_note": "A difficult evening"},
+        )
+        self.assertEqual(relapse.status_code, 200, relapse.get_json())
+        self.assertEqual(relapse.get_json()["relapse_count"], 1)
+        self.assertEqual(len(relapse.get_json()["history"]), 2)
+
+        detail = self.client.get(f"/api/recovery-habits/{habit_id}").get_json()
+        self.assertEqual(detail["relapses"][0]["trigger_note"], "A difficult evening")
+        self.assertGreaterEqual(detail["longest_days"], 17)
+
+        updated = self._request(
+            self.client,
+            self.csrf,
+            "PUT",
+            f"/api/recovery-habits/{habit_id}",
+            {
+                "name": "Alcohol-free journey",
+                "description": "Updated privately",
+                "category": "Alcohol",
+                "status": "paused",
+                "start_at": "2026-12-01T20:00",
+            },
+        )
+        self.assertEqual(updated.status_code, 200, updated.get_json())
+        self.assertEqual(updated.get_json()["status"], "paused")
+
+        relapse_id = detail["relapses"][0]["id"]
+        deleted_relapse = self._request(
+            self.client,
+            self.csrf,
+            "DELETE",
+            f"/api/recovery-relapses/{relapse_id}",
+        )
+        self.assertEqual(deleted_relapse.status_code, 200)
+        after_delete = self.client.get(f"/api/recovery-habits/{habit_id}").get_json()
+        self.assertEqual(after_delete["relapse_count"], 0)
+        self.assertEqual(after_delete["relapses"], [])
+
+        self.assertEqual(
+            self.second_client.get(f"/api/recovery-habits/{habit_id}").status_code,
+            404,
+        )
+        self.assertEqual(
+            self._request(
+                self.second_client,
+                self.second_csrf,
+                "DELETE",
+                f"/api/recovery-habits/{habit_id}",
+            ).status_code,
+            404,
+        )
+
+        deleted = self._request(
+            self.client,
+            self.csrf,
+            "DELETE",
+            f"/api/recovery-habits/{habit_id}",
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(self.client.get("/api/recovery-habits").get_json(), [])
+
+    def test_account_export_downloads_only_the_authenticated_users_data(self):
+        self.csrf = self._register(self.client, self.csrf, "Alex", "alex@example.test")
+        self.second_csrf = self._register(
+            self.second_client, self.second_csrf, "Sam", "sam@example.test"
+        )
+        anonymous_client = habit_app.app.test_client()
+        self.assertEqual(
+            anonymous_client.get("/api/account/export").status_code,
+            401,
+        )
+
+        habit_response = self._request(
+            self.client,
+            self.csrf,
+            "POST",
+            "/api/habits",
+            {"name": "Private walk", "frequency": "daily"},
+        )
+        habit_id = habit_response.get_json()["id"]
+        today = habit_app.date.today().isoformat()
+        self._request(
+            self.client,
+            self.csrf,
+            "POST",
+            f"/api/habits/{habit_id}/complete",
+            {"date": today},
+        )
+        self._request(
+            self.client,
+            self.csrf,
+            "POST",
+            "/api/journal",
+            {"date": today, "accomplished": "A private win"},
+        )
+        self._request(
+            self.client,
+            self.csrf,
+            "POST",
+            "/api/mood",
+            {"date": today, "mood": "Motivated"},
+        )
+        self._request(
+            self.client,
+            self.csrf,
+            "POST",
+            "/api/focus",
+            {"activity": "Study", "duration_minutes": 25},
+        )
+        self._request(
+            self.second_client,
+            self.second_csrf,
+            "POST",
+            "/api/habits",
+            {"name": "Sam's private habit", "frequency": "daily"},
+        )
+
+        response = self.client.get("/api/account/export")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("attachment; filename=\"steadier-data-", response.headers["Content-Disposition"])
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        export = response.get_json()
+        self.assertEqual(export["format"], "steadier-account-export")
+        self.assertEqual(export["account"]["email"], "alex@example.test")
+        self.assertEqual([habit["name"] for habit in export["habits"]], ["Private walk"])
+        self.assertEqual(export["completions"][0]["habit_id"], habit_id)
+        self.assertEqual(export["journal_entries"][0]["accomplished"], "A private win")
+        self.assertEqual(export["mood_logs"][0]["mood"], "Motivated")
+        self.assertEqual(
+            export["focus_sessions"],
+            [{"activity": "Study", "duration_minutes": 25, "completed_on": today}],
+        )
+        self.assertNotIn("password_hash", response.get_data(as_text=True))
+        self.assertNotIn("Sam's private habit", response.get_data(as_text=True))
 
     def test_invalid_date_queries_are_rejected(self):
         self.csrf = self._register(self.client, self.csrf, "Alex", "alex@example.test")
