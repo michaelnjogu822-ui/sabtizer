@@ -68,6 +68,12 @@ Use the pooled Neon URL for serverless deployments. Configure the environment va
 
 Browser notifications require permission and the app to remain open in that browser. The assistant uses local, pre-written guidance and does not connect to an AI service. This app is for habit reflection, not medical care.
 
+## Progressive Web App
+
+Steadier includes a web app manifest, install prompt support, branded icons, an update-aware service worker, and an offline fallback. It can be installed from supported Chromium browsers on Android or desktop, and from Safari on iPhone or iPad using **Share → Add to Home Screen**.
+
+Production must use HTTPS. The service worker does not cache `/api/*`, authentication responses, journal entries, recovery records, or other private user data. Static interface assets are cached and updated in the background.
+
 ## Run tests
 
 ```powershell

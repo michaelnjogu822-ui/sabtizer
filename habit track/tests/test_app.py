@@ -55,6 +55,35 @@ class HabitTrackerTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.get_json())
         return response.get_json()["csrf_token"]
 
+    def test_pwa_assets_manifest_and_service_worker_are_available(self):
+        manifest = self.client.get("/manifest.json")
+        self.assertEqual(manifest.status_code, 200)
+        data = manifest.get_json()
+        self.assertEqual(data["name"], "Steadier")
+        self.assertEqual(data["short_name"], "Steadier")
+        self.assertEqual(data["display"], "standalone")
+        self.assertEqual(data["start_url"], "/")
+        self.assertIn("maskable", [icon["purpose"] for icon in data["icons"]])
+
+        worker = self.client.get("/service-worker.js")
+        self.assertEqual(worker.status_code, 200)
+        self.assertIn("Cache-Control", worker.headers)
+        self.assertIn("caches.open", worker.get_data(as_text=True))
+        self.assertIn('url.pathname.startsWith("/api/")', worker.get_data(as_text=True))
+
+        offline = self.client.get("/offline")
+        self.assertEqual(offline.status_code, 200)
+        self.assertIn("You’re offline", offline.get_data(as_text=True))
+        offline.close()
+        manifest.close()
+        worker.close()
+
+        for icon in ("icon-192.png", "icon-512.png", "maskable-512.png", "apple-touch-icon.png", "favicon.png"):
+            response = self.client.get(f"/static/icons/{icon}")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.mimetype, "image/png")
+            response.close()
+
     def test_registration_creates_hashed_password_and_private_user(self):
         self.csrf = self._register(self.client, self.csrf, "Alex", "alex@example.test")
         identity = self.client.get("/api/auth/me").get_json()

@@ -719,3 +719,93 @@ body.dark-mode .recovery-copy h3, body.dark-mode .next-step-copy h3 { color: #ec
 body.dark-mode .recovery-counter, body.dark-mode .recovery-kpis strong { color: #dcaed2; }
 body.dark-mode .recovery-progress, body.dark-mode .stats-progress { background: #49384c; }
 body.dark-mode .recovery-progress span, body.dark-mode .stats-progress span { background: #a56791; }
+
+.pwa-install-banner {
+  position: fixed;
+  z-index: 20;
+  right: 18px;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  display: flex;
+  width: min(390px, calc(100vw - 36px));
+  align-items: center;
+  gap: 11px;
+  padding: 11px;
+  border: 1px solid #e4d8e6;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 96%);
+  box-shadow: 0 14px 38px rgb(73 38 67 / 16%);
+  backdrop-filter: blur(12px);
+}
+.pwa-install-icon {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  color: #fff;
+  background: #743652;
+  font-family: var(--heading);
+  font-size: 18px;
+  font-weight: 800;
+}
+.pwa-install-copy { min-width: 0; flex: 1; }
+.pwa-install-copy strong { display: block; color: #422c49; font-size: 11px; }
+.pwa-install-copy span { display: block; margin-top: 3px; color: #8b7990; font-size: 9px; line-height: 1.35; }
+.pwa-install-actions { display: flex; align-items: center; gap: 5px; }
+.pwa-install-actions button { min-height: 36px; }
+.pwa-install-close { width: 32px; height: 32px; border: 0; color: #927e96; background: transparent; cursor: pointer; }
+.offline-indicator {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border-radius: 999px;
+  color: #fff;
+  background: #4c354f;
+  box-shadow: 0 8px 25px rgb(47 30 50 / 20%);
+  font-size: 10px;
+  font-weight: 700;
+}
+body.dark-mode .pwa-install-banner { border-color: #46344a; background: rgb(42 31 45 / 96%); }
+body.dark-mode .pwa-install-copy strong { color: #f1e8f2; }
+body.dark-mode .pwa-install-copy span { color: #b89eba; }
+@media (max-width: 560px) {
+  .pwa-install-banner { right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); width: calc(100vw - 24px); }
+  .pwa-install-actions .primary-button { min-width: 64px; padding: 0 9px; }
+  .offline-indicator { width: calc(100vw - 24px); justify-content: center; border-radius: 12px; }
+}
+
+.pwa-ios-modal {
+  position: fixed;
+  z-index: 50;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(44 30 47 / 38%);
+  backdrop-filter: blur(8px);
+}
+.pwa-ios-card {
+  position: relative;
+  width: min(390px, 100%);
+  padding: 28px;
+  border: 1px solid #e4d8e6;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 18px 45px rgb(73 38 67 / 20%);
+  text-align: center;
+}
+.pwa-ios-card > .pwa-install-icon { margin: 0 auto 14px; }
+.pwa-ios-card h2 { margin: 0 0 15px; color: #422c49; font-family: var(--heading); font-size: 20px; }
+.pwa-ios-card ol { margin: 0 0 20px; padding-left: 23px; color: #746379; text-align: left; line-height: 1.8; }
+.pwa-ios-card > .pwa-install-close { position: absolute; top: 9px; right: 9px; }
+body.dark-mode .pwa-ios-card { border-color: #46344a; background: #2a1f2d; }
+body.dark-mode .pwa-ios-card h2 { color: #f1e8f2; }
+body.dark-mode .pwa-ios-card ol { color: #cbb9cf; }

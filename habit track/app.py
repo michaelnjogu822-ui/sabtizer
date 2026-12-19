@@ -787,6 +787,28 @@ def home():
     return render_template("index.html")
 
 
+@app.get("/manifest.json")
+def manifest():
+    response = make_response(app.send_static_file("manifest.json"))
+    response.headers["Content-Type"] = "application/manifest+json"
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    return response
+
+
+@app.get("/service-worker.js")
+def service_worker():
+    response = make_response(app.send_static_file("service-worker.js"))
+    response.headers["Content-Type"] = "application/javascript"
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    response.headers["Service-Worker-Allowed"] = "/"
+    return response
+
+
+@app.get("/offline")
+def offline_page():
+    return app.send_static_file("offline.html")
+
+
 @app.get("/overview")
 def overview():
     return render_template("overview.html")

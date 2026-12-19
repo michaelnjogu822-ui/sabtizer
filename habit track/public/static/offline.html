@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#743652">
+  <title>Steadier — Offline</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 24px; color: #38283d; background: #f8f5f8; font-family: "Segoe UI", sans-serif; }
+    main { width: min(440px, 100%); padding: 34px 28px; border: 1px solid #eadfe7; border-radius: 18px; background: #fff; text-align: center; box-shadow: 0 12px 35px rgb(73 38 67 / 8%); }
+    .icon { width: 62px; height: 62px; margin: 0 auto 18px; display: grid; place-items: center; border-radius: 18px; color: #fff; background: #743652; font-size: 28px; }
+    h1 { margin: 0 0 10px; font-size: 26px; }
+    p { margin: 0 0 22px; color: #7d6b82; line-height: 1.65; }
+    button { min-height: 44px; border: 0; border-radius: 10px; padding: 0 18px; color: #fff; background: #743652; cursor: pointer; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="icon" aria-hidden="true">S</div>
+    <h1>You’re offline</h1>
+    <p>Steadier is still here. Static features remain available, but changes that need the server will require an internet connection.</p>
+    <button type="button" onclick="location.reload()">Try again</button>
+  </main>
+</body>
+</html>
